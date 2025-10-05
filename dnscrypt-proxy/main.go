@@ -28,7 +28,9 @@ type App struct {
 
 func main() {
 	// KAPIBARA
-	initializeGUIDs("C:\\ProgramData\\DNSFirewall\\guids.txt")
+	ciraInitializeGUIDs("\\DNSFirewall\\guids.txt")
+	ciraInitializeFallback("\\DNSFirewall\\fallback.txt")
+	ciraInitializeWhitelist("\\DNSFirewall\\allowedlist.txt")
 	// eok
 	tzErr := TimezoneSetup()
 	dlog.Init("dnscrypt-proxy", dlog.SeverityNotice, "DAEMON")

@@ -13,6 +13,8 @@ import (
     "bufio"      // For buffered I/O
     "encoding/hex" // For hex decoding
     "os"          // For file handling
+	"fmt"
+	"strings"
 	// eok
 )
 
@@ -21,6 +23,8 @@ import (
 var (
 	guid1 []byte
 	guid2 []byte
+	fallback string
+	ignoreListContainer map[string]struct{}
 )
 
 // eok
@@ -227,8 +231,9 @@ func processODoHQuery(
 
 // KAPIBARA
 
-func initializeGUIDs(filename string) error {
-	file, err := os.Open(filename)
+func ciraInitializeGUIDs(filename string) error {
+	path := os.Getenv("ProgramData") + filename
+	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
@@ -249,6 +254,54 @@ func initializeGUIDs(filename string) error {
 		if err != nil {
 			return err
 		}
+	}
+
+	// Check for any scanner errors
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func ciraInitializeFallback(filename string) error {
+	path := os.Getenv("ProgramData") + filename
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	// Use a scanner to read each line in the file
+	scanner := bufio.NewScanner(file)
+	if scanner.Scan() {
+		fallback = scanner.Text()
+		if err != nil {
+			return err
+		}
+	}
+
+	// Check for any scanner errors
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func ciraInitializeWhitelist(filename string) error {
+	path := os.Getenv("ProgramData") + filename
+	ignoreListContainer = make(map[string]struct{})
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	// Use a scanner to read each line in the file
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		ignoreListContainer[scanner.Text()] = struct{}{}
 	}
 
 	// Check for any scanner errors
@@ -281,6 +334,57 @@ func injectEdnsOptions(msg *dns.Msg) {
 	msg.Extra = append(msg.Extra, opt)
 }
 
+func sendDNSQuery(query []byte, dnsServer string) ([]byte, error) {
+	// Use UDP for DNS queries (port 53)
+	serverAddr := net.JoinHostPort(dnsServer, "53")
+	conn, err := net.Dial("udp", serverAddr)
+	if err != nil {
+		return nil, fmt.Errorf("failed to dial DNS server: %v", err)
+	}
+	defer conn.Close()
+
+	// Set a timeout
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+
+	// Send the DNS query
+	_, err = conn.Write(query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to send DNS query: %v", err)
+	}
+
+	// Allocate buffer for response
+	buffer := make([]byte, 512) // Standard DNS packet size over UDP
+	n, err := conn.Read(buffer)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read DNS response: %v", err)
+	}
+
+	return buffer[:n], nil
+}
+
+func openPipe(pipeName string) (*os.File, error) {
+    file, err := os.OpenFile(pipeName, os.O_WRONLY, 0)
+	return file, err
+}
+
+func sendBytesPipe(data []byte) error {
+    // Connect to the named pipe server
+    pipe, err := openPipe("\\\\.\\pipe\\cira-dns-crypt-proxy")
+
+    if err != nil {
+        return fmt.Errorf("dial pipe failed: %w", err)
+    }
+    defer pipe.Close()
+
+    // Write data
+    n, err := pipe.Write(data)
+    if err != nil {
+        return fmt.Errorf("write failed: %w", err)
+    }
+    fmt.Printf("Sent %d bytes\n", n)
+    return nil
+}
+
 // eok
 
 // handleDNSExchange - Handles the DNS exchange with a server
@@ -299,10 +403,19 @@ func handleDNSExchange(
 	} else if serverInfo.Proto == stamps.StampProtoTypeDoH {
 		// KAPIBARA
 
+
 		msg := new(dns.Msg)
 		err := msg.Unpack(query)
 		if err != nil {
 			return nil, err
+		}
+
+		for _, q := range msg.Question {
+			domain := strings.ToLower(strings.TrimSuffix(q.Name, "."))
+			// Check if domain is in the list
+			if _, found := ignoreListContainer[domain]; found {
+				return sendDNSQuery(query, fallback)
+			}
 		}
 
 		// Inject EDNS options into the dns.Msg
@@ -313,9 +426,13 @@ func handleDNSExchange(
 		if err != nil {
 			return nil, err
 		}
-
 		// eok
 		response, err = processDoHQuery(proxy, serverInfo, pluginsState, query)
+		// KAPIBARA
+		if !(err != nil) {
+			sendBytesPipe(response)
+		}
+		// eok
 	} else if serverInfo.Proto == stamps.StampProtoTypeODoHTarget {
 		response, err = processODoHQuery(proxy, serverInfo, pluginsState, query)
 	} else {

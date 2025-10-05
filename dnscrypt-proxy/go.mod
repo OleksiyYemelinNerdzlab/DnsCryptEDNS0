@@ -23,6 +23,7 @@ require (
 	github.com/kardianos/service v1.2.4 // indirect
 	github.com/lifenjoiner/dhcpdns v0.0.7 // indirect
 	github.com/miekg/dns v1.1.68 // indirect
+	github.com/natefinch/npipe v0.0.0-20160621034901-c1b8fa8bdcce // indirect
 	github.com/quic-go/qpack v0.5.1 // indirect
 	github.com/quic-go/quic-go v0.54.1 // indirect
 	go.uber.org/mock v0.5.0 // indirect

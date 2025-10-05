@@ -1,0 +1,12 @@
+listen_addresses = ["127.0.0.1:53", "[::1]:53"]
+doh_servers = true
+dnscrypt_servers = false
+server_names = ['cira']
+bootstrap_resolvers = ['8.8.8.8:53', '1.1.1.1:53']
+ignore_system_dns = true
+timeout = 5000
+keepalive = 30
+
+[static.'cira']
+stamp = 'sdns://AgEAAAAAAAAAAAAKZG5zLmdvb2dsZQovZG5zLXF1ZXJ5'
+         
